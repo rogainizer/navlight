@@ -35,7 +35,8 @@
               <td>
                 <strong>{{ booking.eventName }}</strong><br>
                 {{ booking.navlightSet }}<br>
-                Estimated tags: {{ booking.estimatedNumberOfTags || 'Not set' }}
+                Estimated tags: {{ booking.estimatedNumberOfTags || 'Not set' }}<br>
+                Insurance: {{ insuranceLabel(booking.insuranceOption) }}
               </td>
               <td>{{ booking.name }}</td>
               <td>
@@ -109,6 +110,12 @@
           <p>
             <strong>5. Courier cost:</strong>
             ${{ Number(invoicePreview.courierCost ?? 0).toFixed(2) }}
+          </p>
+          <p v-if="invoicePreview.insurance">
+            <strong>Insurance ({{ invoicePreview.insurance.label }}):</strong>
+            {{ invoicePreview.competitorsEntered }} competitors × ${{ Number(invoicePreview.insurance.unitCharge).toFixed(2) }},
+            capped at ${{ Number(invoicePreview.insurance.cap).toFixed(2) }}
+            = ${{ Number(invoicePreview.insurance.charge).toFixed(2) }}
           </p>
           <p><strong>Missing punches list:</strong> {{ invoicePreview.newMissingPunches.join(', ') || 'None' }}</p>
           <p><strong>Lost punches (not charged):</strong> {{ invoicePreview.returnedLostPunches?.join(', ') || 'None' }}</p>
@@ -214,8 +221,16 @@
           </div>
 
           <div class="edit-field">
+            <label for="editInsuranceOption">Event Insurance</label>
+            <select id="editInsuranceOption" v-model="editForm.insuranceOption">
+              <option v-for="option in insuranceOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+            </select>
+          </div>
+
+          <div class="edit-field">
             <label>Competitors Entered</label>
             <input type="number" min="0" step="1" v-model="editForm.competitorsEntered" placeholder="e.g. 120" />
+            <small v-if="editForm.insuranceOption !== 'none'">This count is also used to calculate insurance.</small>
           </div>
 
           <div class="edit-field">
@@ -265,6 +280,7 @@
         <input type="date" v-model="returnDate" />
         <label>Number of Competitors Entered</label>
         <input type="number" min="0" step="1" v-model="competitorsEntered" placeholder="e.g. 120" />
+        <small v-if="currentBooking?.insuranceOption && currentBooking.insuranceOption !== 'none'">This count is also used to calculate insurance.</small>
         <label>Courier Cost</label>
         <input type="number" min="0" step="0.01" v-model="courierCost" placeholder="e.g. 12.50" />
         <label>Missing Punch Numbers (comma separated)
@@ -293,6 +309,7 @@ import { computed, ref, onMounted } from 'vue'
 import { fetchBookings, updateBooking, deleteBooking as apiDeleteBooking, adminLogin, sendInvoice, fetchInvoicePreview, fetchInvoicePdf } from '../api/bookings.js'
 import PunchIssuesPanel from './PunchIssuesPanel.vue'
 import { formatDisplayDate } from '../utils/dateFormat.js'
+import { insuranceLabel, insuranceOptions } from '../utils/insurance.js'
 
 const emit = defineEmits(['bookings-updated'])
 
@@ -331,6 +348,7 @@ const editForm = ref({
   comment: '',
   competitorsEntered: '',
   courierCost: '0',
+  insuranceOption: 'none',
   invoiceSentAt: '',
 })
 let currentBooking = null
@@ -484,6 +502,7 @@ function startEdit(booking) {
     returnedLostPunchesInput: Array.isArray(booking.returnedLostPunches) ? booking.returnedLostPunches.join(', ') : '',
     comment: getBookingComment(booking),
     estimatedNumberOfTags: booking.estimatedNumberOfTags || '',
+    insuranceOption: booking.insuranceOption || 'none',
     competitorsEntered: booking.competitorsEntered != null ? String(booking.competitorsEntered) : '',
     courierCost: booking.courierCost != null ? String(booking.courierCost) : '0',
     invoiceSentAt: booking.invoiceSentAt || '',
@@ -530,6 +549,7 @@ async function saveEdit() {
         .filter(Boolean),
       comment: editForm.value.comment,
       estimatedNumberOfTags: editForm.value.estimatedNumberOfTags,
+      insuranceOption: editForm.value.insuranceOption,
       competitorsEntered: editForm.value.competitorsEntered === '' ? undefined : Number(editForm.value.competitorsEntered),
       courierCost: editForm.value.courierCost === '' ? 0 : Number(editForm.value.courierCost),
     }, adminToken.value)

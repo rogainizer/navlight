@@ -22,6 +22,8 @@ Express REST API that powers the Navlight booking frontend. Booking data now liv
 
 An authenticated booking update may include `"overrideSetConflict": true` to allow a change of Navlight set despite overlapping bookings. The flag is not stored; date changes without a set change still require an available set.
 
+Bookings may set `insuranceOption` to `none` (the default), `series` (up to 3 hours, $250 cap), or `long` (longer or one-off, $500 cap). Insurance costs $2 per recorded competitor, capped per booking, and is included in confirmation emails and invoice previews, PDFs, and emails. Existing bookings without this field have no insurance.
+
 ## Environment Variables
 See `.env.example` for a complete list. Key values:
 

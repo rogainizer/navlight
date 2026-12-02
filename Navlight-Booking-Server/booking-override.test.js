@@ -2,8 +2,10 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const mysql = require('mysql2/promise');
 const express = require('express');
+const nodemailer = require('nodemailer');
+const PDFDocument = require('pdfkit');
 
-test('admin set conflict override is explicit and does not prevent later updates', async (t) => {
+test('booking updates and insurance invoices', async (t) => {
   const bookings = [
     { id: 1, navlightSet: 'Set1', pickupDate: '2026-01-01', eventDate: '2026-01-02', returnDate: '2026-01-03', name: 'One', email: 'one@example.test', eventName: 'One', status: 'booked' },
     { id: 2, navlightSet: 'Set2', pickupDate: '2026-01-01', eventDate: '2026-01-02', returnDate: '2026-01-03', name: 'Two', email: 'two@example.test', eventName: 'Two', status: 'booked' },
@@ -14,6 +16,10 @@ test('admin set conflict override is explicit and does not prevent later updates
     },
     async execute(sql, params) {
       if (sql.includes('CREATE TABLE')) return [[]];
+      if (sql.includes('INSERT INTO bookings')) {
+        bookings.push(JSON.parse(params[6]));
+        return [[]];
+      }
       if (sql.includes('UPDATE bookings')) {
         const index = bookings.findIndex((booking) => booking.id === params[6]);
         bookings[index] = JSON.parse(params[5]);
@@ -38,11 +44,27 @@ test('admin set conflict override is explicit and does not prevent later updates
   process.env.PORT = '0';
   process.env.DB_PASSWORD = 'test';
   process.env.ADMIN_PASSWORD = 'test';
-  process.env.SMTP_HOST = '';
+  process.env.SMTP_HOST = 'test';
+  process.env.SMTP_USER = 'test';
+  process.env.SMTP_PASS = 'test';
   process.env.RESEND_API_KEY = '';
-  process.env.EMAIL_FROM = '';
+  process.env.EMAIL_FROM = 'test@example.test';
+  process.env.EMAIL_CC = '';
+  process.env.NAVLIGHT_FINANCIAL_CONTROLLER_EMAIL = '';
+  process.env.BANK_ACCOUNT_NUMBER = 'test-account';
+  process.env.INVOICE_UNIT_CHARGE = '2';
+  process.env.MISSING_PUNCH_CHARGE = '200';
   const originalCreatePool = mysql.createPool;
   const originalListen = express.application.listen;
+  const originalCreateTransport = nodemailer.createTransport;
+  const originalPdfText = PDFDocument.prototype.text;
+  const emails = [];
+  const pdfLines = [];
+  nodemailer.createTransport = () => ({ sendMail: async (message) => { emails.push(message); } });
+  PDFDocument.prototype.text = function (text, ...args) {
+    pdfLines.push(String(text));
+    return originalPdfText.call(this, text, ...args);
+  };
   let server;
   let resolveListening;
   const listening = new Promise((resolve) => { resolveListening = resolve; });
@@ -55,6 +77,8 @@ test('admin set conflict override is explicit and does not prevent later updates
   t.after(() => new Promise((resolve, reject) => {
     mysql.createPool = originalCreatePool;
     express.application.listen = originalListen;
+    nodemailer.createTransport = originalCreateTransport;
+    PDFDocument.prototype.text = originalPdfText;
     if (!server) return resolve();
     server.close((error) => error ? reject(error) : resolve());
   }));
@@ -89,4 +113,59 @@ test('admin set conflict override is explicit and does not prevent later updates
   assert.equal((await request('/bookings/1', 'PATCH', { status: 'returned' }, token)).status, 200);
   assert.equal((await request('/bookings/1', 'PATCH', { pickupDate: '2025-12-31', overrideSetConflict: true }, token)).status, 409);
   assert.equal((await request('/bookings', 'POST', { ...bookings[0], id: 3, overrideSetConflict: true })).status, 409);
+  assert.equal((await request('/bookings/1', 'PATCH', { competitorsEntered: 10 }, token)).status, 200);
+  const legacyInvoice = await request('/bookings/1/invoice-preview', 'GET', undefined, token);
+  assert.equal(legacyInvoice.status, 200);
+  assert.equal((await legacyInvoice.json()).invoice.insurance, null);
+
+  const newBooking = { navlightSet: 'Set1', pickupDate: '2027-01-01', eventDate: '2027-01-02', returnDate: '2027-01-03', name: 'Test', email: 'test@example.test', eventName: 'Insurance event' };
+  assert.equal((await request('/bookings', 'POST', { ...newBooking, insuranceOption: 'invalid' })).status, 400);
+  const created = await request('/bookings', 'POST', { ...newBooking, insuranceOption: 'series' });
+  assert.equal(created.status, 201);
+  const insuredBooking = await created.json();
+  assert.equal(insuredBooking.insuranceOption, 'series');
+  assert.match(emails.at(-1).text, /Insurance: Series event up to 3 hours: \$2\.00 per adult, capped at \$250\.00/);
+  assert.match(emails.at(-1).text, /number of competitors entered/);
+  const longBooking = await request('/bookings', 'POST', { ...newBooking, pickupDate: '2028-01-01', eventDate: '2028-01-02', returnDate: '2028-01-03', insuranceOption: 'long' });
+  assert.equal(longBooking.status, 201);
+  assert.match(emails.at(-1).text, /Insurance: Longer or one-off event: \$2\.00 per adult, capped at \$500\.00/);
+  const uninsuredBooking = await request('/bookings', 'POST', { ...newBooking, pickupDate: '2029-01-01', eventDate: '2029-01-02', returnDate: '2029-01-03' });
+  assert.equal(uninsuredBooking.status, 201);
+  assert.equal((await uninsuredBooking.json()).insuranceOption, 'none');
+  assert.doesNotMatch(emails.at(-1).text, /Insurance:/);
+  const path = `/bookings/${insuredBooking.id}`;
+  assert.equal((await request(path, 'PATCH', { status: 'returned', competitorsEntered: 125, courierCost: 10, returnMissingPunches: ['10'] }, token)).status, 200);
+  const preview = async () => {
+    const response = await request(`${path}/invoice-preview`, 'GET', undefined, token);
+    assert.equal(response.status, 200);
+    return (await response.json()).invoice;
+  };
+  let invoice = await preview();
+  assert.equal(invoice.insurance.charge, 250);
+  assert.equal(invoice.totalCharge, 710);
+  for (const [option, count, charge] of [
+    ['series', 0, 0], ['series', 124, 248], ['series', 126, 250],
+    ['long', 249, 498], ['long', 250, 500], ['long', 251, 500],
+  ]) {
+    assert.equal((await request(path, 'PATCH', { insuranceOption: option, competitorsEntered: count }, token)).status, 200);
+    invoice = await preview();
+    assert.equal(invoice.insurance.charge, charge);
+    assert.equal(invoice.totalCharge, count * 2 + charge + 210);
+  }
+  const pdf = await request(`${path}/invoice-pdf`, 'GET', undefined, token);
+  assert.equal(pdf.status, 200);
+  assert.match(pdfLines.join('\n'), /Insurance \(Longer or one-off event\): 251 competitors × \$2\.00, capped at \$500\.00 = \$500\.00/);
+  const sent = await request(`${path}/send-invoice`, 'POST', undefined, token);
+  assert.equal(sent.status, 200);
+  assert.match(emails.at(-1).text, /Insurance \(Longer or one-off event\): 251 competitors × \$2\.00, capped at \$500\.00 = \$500\.00/);
+  assert.match(emails.at(-1).text, /Total charge: \$1212\.00/);
+  assert.equal((await request(path, 'PATCH', { insuranceOption: 'invalid' }, token)).status, 400);
+  assert.equal((await request(path, 'PATCH', { competitorsEntered: -1 }, token)).status, 200);
+  for (const [endpoint, method] of [['invoice-preview', 'GET'], ['invoice-pdf', 'GET'], ['send-invoice', 'POST']]) {
+    assert.equal((await request(`${path}/${endpoint}`, method, undefined, token)).status, 400);
+  }
+  assert.equal((await request(path, 'PATCH', { insuranceOption: 'none', competitorsEntered: 10 }, token)).status, 200);
+  invoice = await preview();
+  assert.equal(invoice.insurance, null);
+  assert.equal(invoice.totalCharge, 230);
 });

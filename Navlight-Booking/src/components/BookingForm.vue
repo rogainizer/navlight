@@ -56,6 +56,14 @@
       />
     </div>
 
+    <div class="field">
+      <label for="insuranceOption">Event Insurance (optional)</label>
+      <select id="insuranceOption" v-model="form.insuranceOption">
+        <option v-for="option in insuranceOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+      </select>
+      <small v-if="form.insuranceOption !== 'none'">The final insurance charge uses the number of competitors entered.</small>
+    </div>
+
     <div v-if="error" class="error">{{ error }}</div>
     <div v-if="success" class="success">{{ success }}</div>
 
@@ -66,6 +74,7 @@
 <script setup>
 import { ref, defineEmits } from 'vue'
 import { createBooking } from '../api/bookings.js'
+import { insuranceOptions } from '../utils/insurance.js'
 
 const emit = defineEmits(['booking-success'])
 
@@ -79,6 +88,7 @@ const form = ref({
   navlightSet: '',
   comment: '',
   estimatedNumberOfTags: '',
+  insuranceOption: 'none',
 })
 
 const error = ref('')
@@ -114,6 +124,7 @@ async function submitBooking() {
       navlightSet: '',
       comment: '',
       estimatedNumberOfTags: '',
+      insuranceOption: 'none',
     }
   } catch (e) {
     error.value = e.message || 'Failed to submit booking.'

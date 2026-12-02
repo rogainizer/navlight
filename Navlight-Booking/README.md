@@ -23,6 +23,8 @@ Run `../start-dev.ps1` from the repository root to launch the local MySQL contai
 
 To run only the local frontend against the production API, run `.\start-web-production.ps1` from the repository root. It defaults to `https://navlight.rogainizer.com/api`; use `-ApiUrl <url>` if your production API has a different address. This uses real production data and does not change `.env.local`.
 
+Bookings can optionally include event insurance. The final insurance charge is $2 per recorded competitor, capped at $250 for series events up to three hours or $500 for longer or one-off events. Administrators can adjust the insurance choice when editing a booking.
+
 1. **Provision MySQL**
   ```sql
   CREATE DATABASE IF NOT EXISTS navlight;

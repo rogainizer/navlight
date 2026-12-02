@@ -146,4 +146,25 @@ describe('admin bookings table', () => {
     await wrapper.findAll('.edit-dialog select')[0].setValue('Set1')
     expect(wrapper.get('.override-option input').element.checked).toBe(false)
   })
+
+  it('edits insurance and displays the charge in the invoice preview', async () => {
+    api.fetchBookings.mockResolvedValue([booking(1, 'Event', 'returned')])
+    api.updateBooking.mockResolvedValue({})
+    api.fetchInvoicePreview.mockResolvedValue({ invoice: {
+      eventName: 'Event', competitorsEntered: 150, unitCharge: 2, usageCharge: 300,
+      newMissingPunches: [], missingPunchCharge: 0, courierCost: 0, totalCharge: 550,
+      insurance: { label: 'Series event up to 3 hours', unitCharge: 2, cap: 250, charge: 250 },
+    } })
+    const wrapper = await login()
+    await buttonFor(rowFor(wrapper, 'Event'), 'Edit Booking').trigger('click')
+    expect(wrapper.get('#editInsuranceOption').element.value).toBe('none')
+    await wrapper.get('#editInsuranceOption').setValue('series')
+    await wrapper.findAll('.edit-dialog button').find((button) => button.text() === 'Save').trigger('click')
+    await flushPromises()
+    expect(api.updateBooking).toHaveBeenCalledWith(1, expect.objectContaining({ insuranceOption: 'series' }), 'token')
+    await buttonFor(rowFor(wrapper, 'Event'), 'Create Invoice').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.invoice-dialog').text()).toContain('Series event up to 3 hours')
+    expect(wrapper.get('.invoice-dialog').text()).toContain('capped at $250.00 = $250.00')
+  })
 })

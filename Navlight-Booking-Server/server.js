@@ -52,6 +52,13 @@ const invoiceUnitCharge = process.env.INVOICE_UNIT_CHARGE
 const missingPunchUnitCharge = process.env.MISSING_PUNCH_CHARGE
   ? Number(process.env.MISSING_PUNCH_CHARGE)
   : 200;
+const insuranceUnitCharge = 2;
+const insuranceOptions = {
+  none: null,
+  series: { label: 'Series event up to 3 hours', cap: 250 },
+  long: { label: 'Longer or one-off event', cap: 500 },
+};
+const isValidInsuranceOption = (value) => typeof value === 'string' && Object.hasOwn(insuranceOptions, value);
 const bankAccountName = process.env.BANK_ACCOUNT_NAME || '';
 const bankAccountNumber = process.env.BANK_ACCOUNT_NUMBER || '';
 const financialControllerEmail = process.env.NAVLIGHT_FINANCIAL_CONTROLLER_EMAIL || '';
@@ -441,6 +448,9 @@ async function sendBookingConfirmationEmail(booking) {
     `Pickup date: ${formatDisplayDate(booking.pickupDate)}`,
     `Event date: ${formatDisplayDate(booking.eventDate)}`,
     `Return date: ${formatDisplayDate(booking.returnDate)}`,
+    ...(booking.insuranceOption && booking.insuranceOption !== 'none'
+      ? [`Insurance: ${insuranceOptions[booking.insuranceOption].label}: $${insuranceUnitCharge.toFixed(2)} per adult, capped at $${insuranceOptions[booking.insuranceOption].cap.toFixed(2)}. The final charge uses the number of competitors entered.`]
+      : []),
     '',
     'The charges will be calculated based on the number of competitors entered and any missing punches after the event.',
     `The charge per competitor is $${invoiceUnitCharge.toFixed(2)}, and any missing punch will incur a $${missingPunchUnitCharge.toFixed(2)} charge.`,
@@ -530,13 +540,19 @@ function calculateNewMissingReturnedPunches(booking) {
 function buildInvoiceData(booking) {
   const competitors = Number(booking.competitorsEntered || 0);
   const usageCharge = competitors * invoiceUnitCharge;
+  const selectedInsurance = insuranceOptions[booking.insuranceOption || 'none'];
+  const insurance = selectedInsurance ? {
+    ...selectedInsurance,
+    unitCharge: insuranceUnitCharge,
+    charge: Math.min(competitors * insuranceUnitCharge, selectedInsurance.cap),
+  } : null;
   const courierCost = Number(booking.courierCost || 0);
   const newMissingPunches = calculateNewMissingReturnedPunches(booking);
   const returnedLostPunches = Array.isArray(booking.returnedLostPunches)
     ? booking.returnedLostPunches.map(String).filter(Boolean)
     : [];
   const missingPunchCharge = newMissingPunches.length * missingPunchUnitCharge;
-  const totalCharge = usageCharge + missingPunchCharge + courierCost;
+  const totalCharge = usageCharge + missingPunchCharge + courierCost + (insurance?.charge ?? 0);
 
   return {
     eventName: booking.eventName,
@@ -550,11 +566,17 @@ function buildInvoiceData(booking) {
     returnedLostPunches,
     missingPunchUnitCharge,
     missingPunchCharge,
+    insurance,
     totalCharge,
     bankAccountName,
     bankAccountNumber,
     paymentReference: booking.eventName,
   };
+}
+
+function formatInsuranceCharge(invoice) {
+  const { label, unitCharge, cap, charge } = invoice.insurance;
+  return `Insurance (${label}): ${invoice.competitorsEntered} competitors × $${unitCharge.toFixed(2)}, capped at $${cap.toFixed(2)} = $${charge.toFixed(2)}`;
 }
 
 function createInvoiceEmailText(booking, invoice) {
@@ -568,6 +590,7 @@ function createInvoiceEmailText(booking, invoice) {
     `Usage charge: ${invoice.competitorsEntered} competitors × $${invoice.unitCharge.toFixed(2)} = $${invoice.usageCharge.toFixed(2)}`,
     `Missing returned punches charge: ${invoice.newMissingPunches.length} × $${invoice.missingPunchUnitCharge.toFixed(2)} = $${invoice.missingPunchCharge.toFixed(2)}`,
     `Courier cost: $${invoice.courierCost.toFixed(2)}`,
+    ...(invoice.insurance ? [formatInsuranceCharge(invoice)] : []),
     `Missing punches: ${invoice.newMissingPunches.join(', ') || 'None'}`,
     `Lost punches (not charged): ${invoice.returnedLostPunches.join(', ') || 'None'}`,
     `Total charge: $${invoice.totalCharge.toFixed(2)}`,
@@ -600,6 +623,7 @@ function buildInvoicePdfBuffer(booking, invoice) {
     doc.text(`Usage charge: ${invoice.competitorsEntered} competitors × $${invoice.unitCharge.toFixed(2)} = $${invoice.usageCharge.toFixed(2)}`);
     doc.text(`Missing punches charge: ${invoice.newMissingPunches.length} × $${invoice.missingPunchUnitCharge.toFixed(2)} = $${invoice.missingPunchCharge.toFixed(2)}`);
     doc.text(`Courier cost: $${invoice.courierCost.toFixed(2)}`);
+    if (invoice.insurance) doc.text(formatInsuranceCharge(invoice));
     doc.text(`   Missing punches: ${invoice.newMissingPunches.join(', ') || 'None'}`);
     doc.text(`   Lost punches (not charged): ${invoice.returnedLostPunches.join(', ') || 'None'}`);
     doc.text(`Total charge: $${invoice.totalCharge.toFixed(2)}`);
@@ -648,12 +672,16 @@ api.get(
 // POST /bookings
 api.post('/bookings', asyncHandler(async (req, res) => {
   const { navlightSet, pickupDate, eventDate, returnDate, name, email, eventName, comment, estimatedNumberOfTags } = req.body;
+  const insuranceOption = req.body.insuranceOption ?? 'none';
   // Basic validation
   if (!navlightSet || !pickupDate || !eventDate || !returnDate || !name || !email || !eventName) {
     return res.status(400).json({ error: 'All fields are required.' });
   }
   if (!(pickupDate <= eventDate && eventDate <= returnDate)) {
     return res.status(400).json({ error: 'Dates must be in order: Pickup ≤ Event ≤ Return.' });
+  }
+  if (!isValidInsuranceOption(insuranceOption)) {
+    return res.status(400).json({ error: 'Invalid insurance option.' });
   }
   const overlap = await hasDateConflict(navlightSet, pickupDate, returnDate);
   if (overlap) {
@@ -671,6 +699,7 @@ api.post('/bookings', asyncHandler(async (req, res) => {
     status: 'booked',
     comment: comment || '',
     estimatedNumberOfTags: estimatedNumberOfTags || '',
+    insuranceOption,
     returnedLostPunches: [],
   };
   await insertBookingRecord(newBooking);
@@ -699,6 +728,7 @@ api.patch('/bookings/:id', requireAdmin, asyncHandler(async (req, res) => {
 
   updatedBooking.comment = req.body.comment ?? currentBooking.comment ?? '';
   updatedBooking.estimatedNumberOfTags = req.body.estimatedNumberOfTags ?? currentBooking.estimatedNumberOfTags ?? '';
+  updatedBooking.insuranceOption = req.body.insuranceOption ?? currentBooking.insuranceOption ?? 'none';
   updatedBooking.courierCost = req.body.courierCost == null ? Number(currentBooking.courierCost || 0) : Number(req.body.courierCost);
   delete updatedBooking.bookingComment;
   delete updatedBooking.pickupComment;
@@ -706,6 +736,9 @@ api.patch('/bookings/:id', requireAdmin, asyncHandler(async (req, res) => {
 
   if (!Number.isFinite(updatedBooking.courierCost) || updatedBooking.courierCost < 0) {
     return res.status(400).json({ error: 'Courier cost must be a non-negative number.' });
+  }
+  if (!isValidInsuranceOption(updatedBooking.insuranceOption)) {
+    return res.status(400).json({ error: 'Invalid insurance option.' });
   }
 
   const { navlightSet, pickupDate, eventDate, returnDate, name, email, eventName } = updatedBooking;
@@ -751,7 +784,25 @@ api.delete('/bookings/:id', requireAdmin, asyncHandler(async (req, res) => {
   res.status(204).end();
 }));
 
-// POST /bookings/:id/send-invoice
+function invoiceValidationError(booking) {
+  if (booking.status !== 'returned') return 'Invoice can only be created for returned bookings.';
+  if (booking.competitorsEntered == null || booking.competitorsEntered === '') {
+    return 'Competitors entered is required before creating an invoice.';
+  }
+  const option = booking.insuranceOption ?? 'none';
+  if (!isValidInsuranceOption(option)) return 'Invalid insurance option.';
+  if (option !== 'none') {
+    const competitors = Number(booking.competitorsEntered);
+    if (!['number', 'string'].includes(typeof booking.competitorsEntered) ||
+        !Number.isSafeInteger(competitors) || competitors < 0 ||
+        (typeof booking.competitorsEntered === 'string' && !booking.competitorsEntered.trim())) {
+      return 'Competitors entered must be a non-negative whole number for insurance.';
+    }
+  }
+  return null;
+}
+
+// GET /bookings/:id/invoice-preview
 api.get('/bookings/:id/invoice-preview', requireAdmin, asyncHandler(async (req, res) => {
   const id = parseInt(req.params.id, 10);
   const booking = await findBookingById(id);
@@ -760,13 +811,8 @@ api.get('/bookings/:id/invoice-preview', requireAdmin, asyncHandler(async (req, 
     return res.status(404).json({ error: 'Booking not found.' });
   }
 
-  if (booking.status !== 'returned') {
-    return res.status(400).json({ error: 'Invoice can only be created for returned bookings.' });
-  }
-
-  if (booking.competitorsEntered == null || booking.competitorsEntered === '') {
-    return res.status(400).json({ error: 'Competitors entered is required before creating an invoice.' });
-  }
+  const validationError = invoiceValidationError(booking);
+  if (validationError) return res.status(400).json({ error: validationError });
 
   const invoice = buildInvoiceData(booking);
   return res.json({ invoice });
@@ -781,13 +827,8 @@ api.get('/bookings/:id/invoice-pdf', requireAdmin, asyncHandler(async (req, res)
     return res.status(404).json({ error: 'Booking not found.' });
   }
 
-  if (booking.status !== 'returned') {
-    return res.status(400).json({ error: 'Invoice can only be created for returned bookings.' });
-  }
-
-  if (booking.competitorsEntered == null || booking.competitorsEntered === '') {
-    return res.status(400).json({ error: 'Competitors entered is required before creating an invoice.' });
-  }
+  const validationError = invoiceValidationError(booking);
+  if (validationError) return res.status(400).json({ error: validationError });
 
   if (!bankAccountNumber) {
     return res.status(400).json({ error: 'BANK_ACCOUNT_NUMBER environment variable is not set.' });
@@ -816,13 +857,8 @@ api.post('/bookings/:id/send-invoice', requireAdmin, asyncHandler(async (req, re
     return res.status(404).json({ error: 'Booking not found.' });
   }
 
-  if (booking.status !== 'returned') {
-    return res.status(400).json({ error: 'Invoice can only be created for returned bookings.' });
-  }
-
-  if (booking.competitorsEntered == null || booking.competitorsEntered === '') {
-    return res.status(400).json({ error: 'Competitors entered is required before creating an invoice.' });
-  }
+  const validationError = invoiceValidationError(booking);
+  if (validationError) return res.status(400).json({ error: validationError });
 
   try {
     const invoice = await sendInvoiceEmail(booking);
