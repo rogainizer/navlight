@@ -20,6 +20,8 @@ Express REST API that powers the Navlight booking frontend. Booking data now liv
 - `GET /bookings/:id/invoice-pdf`
 - `POST /bookings/:id/send-invoice`
 
+An authenticated booking update may include `"overrideSetConflict": true` to allow a change of Navlight set despite overlapping bookings. The flag is not stored; date changes without a set change still require an available set.
+
 ## Environment Variables
 See `.env.example` for a complete list. Key values:
 

@@ -18,45 +18,60 @@
       </div>
 
       <template v-if="adminView === 'bookings'">
-      <ul v-if="bookings.length">
-        <li v-for="booking in bookings" :key="booking.id" class="admin-booking">
-          <div>
-            <strong>{{ booking.eventName }}</strong> ({{ booking.navlightSet }})<br>
-            Name: {{ booking.name }}<br>
-            Pickup: {{ formatDisplayDate(booking.pickupDate) }} | Event: {{ formatDisplayDate(booking.eventDate) }} | Return: {{ formatDisplayDate(booking.returnDate) }}<br>
-            Estimated Number of Tags: {{ booking.estimatedNumberOfTags || 'Not set' }}<br>
-            Status: {{ normalizeStatus(booking.status) }}
-          </div>
-          <div v-if="isBookedStatus(booking.status)">
-            <div>
-              Comment: {{ getBookingComment(booking) || 'None' }}
-            </div>
-            <button @click="startPickup(booking)">Mark as Picked Up</button>
-          </div>
-          <div v-if="booking.status === 'pickedup'">
-            <div>
-              Picked up: {{ formatDisplayDate(booking.actualPickupDate) }}<br>
-              Missing punches: {{ booking.pickupMissingPunches?.join(', ') || 'None' }}<br>
-              Comment: {{ getBookingComment(booking) || 'None' }}
-            </div>
-            <button @click="startReturn(booking)">Mark as Returned</button>
-          </div>
-          <div v-if="booking.status === 'returned'">
-            <div>
-              Returned: {{ formatDisplayDate(booking.actualReturnDate) }}<br>
-              Missing punches: {{ getNewReturnMissingPunches(booking).join(', ') || 'None' }}<br>
-              Lost punches: {{ booking.returnedLostPunches?.join(', ') || 'None' }}<br>
-              Competitors entered: {{ booking.competitorsEntered ?? 'Not set' }}<br>
-              Courier cost: ${{ formatCurrency(booking.courierCost) }}<br>
-              Comment: {{ getBookingComment(booking) || 'None' }}<br>
-              Invoice emailed: {{ formatDateTime(booking.invoiceSentAt) || 'Not sent' }}
-            </div>
-            <button @click="openInvoicePreview(booking)" class="btn">Create Invoice</button>
-          </div>
-          <button @click="startEdit(booking)" class="btn secondary">Edit Booking</button>
-          <button @click="confirmDelete(booking)" class="btn danger">Delete Booking</button>
-        </li>
-      </ul>
+      <div v-if="bookings.length" class="table-wrap">
+        <table class="bookings-table">
+          <caption>Active bookings (booked or picked up) first</caption>
+          <thead>
+            <tr>
+              <th scope="col">Event</th>
+              <th scope="col">Name</th>
+              <th scope="col">Dates</th>
+              <th scope="col">Status and details</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="booking in sortedBookings" :key="booking.id">
+              <td>
+                <strong>{{ booking.eventName }}</strong><br>
+                {{ booking.navlightSet }}<br>
+                Estimated tags: {{ booking.estimatedNumberOfTags || 'Not set' }}
+              </td>
+              <td>{{ booking.name }}</td>
+              <td>
+                Pickup: {{ formatDisplayDate(booking.pickupDate) }}<br>
+                Event: {{ formatDisplayDate(booking.eventDate) }}<br>
+                Return: {{ formatDisplayDate(booking.returnDate) }}
+              </td>
+              <td>
+                <strong>{{ normalizeStatus(booking.status) }}</strong><br>
+                <template v-if="normalizeStatus(booking.status) === 'pickedup'">
+                  Picked up: {{ formatDisplayDate(booking.actualPickupDate) }}<br>
+                  Missing punches: {{ booking.pickupMissingPunches?.join(', ') || 'None' }}<br>
+                </template>
+                <template v-if="normalizeStatus(booking.status) === 'returned'">
+                  Returned: {{ formatDisplayDate(booking.actualReturnDate) }}<br>
+                  Missing punches: {{ getNewReturnMissingPunches(booking).join(', ') || 'None' }}<br>
+                  Lost punches: {{ booking.returnedLostPunches?.join(', ') || 'None' }}<br>
+                  Competitors entered: {{ booking.competitorsEntered ?? 'Not set' }}<br>
+                  Courier cost: ${{ formatCurrency(booking.courierCost) }}<br>
+                  Invoice emailed: {{ formatDateTime(booking.invoiceSentAt) || 'Not sent' }}<br>
+                </template>
+                Comment: {{ getBookingComment(booking) || 'None' }}
+              </td>
+              <td>
+                <div class="row-actions">
+                  <button v-if="isBookedStatus(booking.status)" @click="startPickup(booking)" class="btn">Mark as Picked Up</button>
+                  <button v-else-if="normalizeStatus(booking.status) === 'pickedup'" @click="startReturn(booking)" class="btn">Mark as Returned</button>
+                  <button v-else-if="normalizeStatus(booking.status) === 'returned'" @click="openInvoicePreview(booking)" class="btn">Create Invoice</button>
+                  <button @click="startEdit(booking)" class="btn secondary">Edit Booking</button>
+                  <button @click="confirmDelete(booking)" class="btn danger">Delete Booking</button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       <div v-else>No bookings found.</div>
 
       <div v-if="showDeleteDialog" class="dialog delete-dialog">
@@ -134,10 +149,14 @@
 
           <div class="edit-field">
             <label>Navlight Set</label>
-            <select v-model="editForm.navlightSet">
+            <select v-model="editForm.navlightSet" @change="overrideSetConflict = false">
               <option value="Set1">Set 1</option>
               <option value="Set2">Set 2</option>
             </select>
+            <label v-if="editForm.navlightSet !== originalNavlightSet" class="override-option">
+              <input type="checkbox" v-model="overrideSetConflict" />
+              Allow this set change even if another booking overlaps
+            </label>
           </div>
 
           <div class="edit-field">
@@ -270,7 +289,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { fetchBookings, updateBooking, deleteBooking as apiDeleteBooking, adminLogin, sendInvoice, fetchInvoicePreview, fetchInvoicePdf } from '../api/bookings.js'
 import PunchIssuesPanel from './PunchIssuesPanel.vue'
 import { formatDisplayDate } from '../utils/dateFormat.js'
@@ -292,6 +311,8 @@ const comment = ref('')
 const competitorsEntered = ref('')
 const courierCost = ref('0')
 const editError = ref('')
+const originalNavlightSet = ref('')
+const overrideSetConflict = ref(false)
 const editForm = ref({
   id: null,
   name: '',
@@ -335,6 +356,11 @@ function isBookedStatus(status) {
   const normalized = normalizeStatus(status)
   return normalized === 'booked'
 }
+
+const sortedBookings = computed(() => [...bookings.value].sort((a, b) => {
+  const isActive = (booking) => ['booked', 'pickedup'].includes(normalizeStatus(booking.status))
+  return Number(isActive(b)) - Number(isActive(a))
+}))
 
 function getNewReturnMissingPunches(booking) {
   const pickupMissing = Array.isArray(booking?.pickupMissingPunches)
@@ -439,6 +465,8 @@ function startReturn(booking) {
 
 function startEdit(booking) {
   editError.value = ''
+  originalNavlightSet.value = booking.navlightSet || 'Set1'
+  overrideSetConflict.value = false
   editForm.value = {
     id: booking.id,
     name: booking.name || '',
@@ -479,6 +507,9 @@ async function saveEdit() {
       email: editForm.value.email,
       eventName: editForm.value.eventName,
       navlightSet: editForm.value.navlightSet,
+      ...(editForm.value.navlightSet !== originalNavlightSet.value && overrideSetConflict.value
+        ? { overrideSetConflict: true }
+        : {}),
       pickupDate: editForm.value.pickupDate,
       eventDate: editForm.value.eventDate,
       returnDate: editForm.value.returnDate,
@@ -653,18 +684,40 @@ async function downloadInvoicePdfFromPreview() {
   color: #1f2a44;
 }
 
-.admin-booking {
-  border: 1px solid #e3e8f2;
-  border-radius: 12px;
-  padding: 14px;
-  margin-bottom: 12px;
-  background: #fbfcff;
+.table-wrap {
+  overflow-x: auto;
 }
 
-ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
+.bookings-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.bookings-table caption {
+  text-align: left;
+  color: #64748b;
+  font-size: 13px;
+  padding-bottom: 8px;
+}
+
+.bookings-table th,
+.bookings-table td {
+  text-align: left;
+  padding: 12px;
+  border-bottom: 1px solid #e6eaf2;
+  vertical-align: top;
+}
+
+.bookings-table th {
+  color: #475569;
+  font-size: 13px;
+}
+
+.row-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 200px;
 }
 
 .admin-view-tabs {
@@ -726,7 +779,6 @@ input:focus {
 
 .btn.danger {
   background: #c62828;
-  margin-top: 8px;
 }
 
 .btn.danger:hover {
@@ -770,6 +822,16 @@ input:focus {
 
 .edit-field-span-2 {
   grid-column: span 2;
+}
+
+.override-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.override-option input {
+  margin: 2px 0 0;
 }
 
 .delete-dialog {

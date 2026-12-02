@@ -691,9 +691,10 @@ api.patch('/bookings/:id', requireAdmin, asyncHandler(async (req, res) => {
   const currentBooking = await findBookingById(id);
   if (!currentBooking) return res.status(404).json({ error: 'Booking not found.' });
 
+  const { overrideSetConflict, ...bookingUpdates } = req.body;
   const updatedBooking = {
     ...currentBooking,
-    ...req.body,
+    ...bookingUpdates,
   };
 
   updatedBooking.comment = req.body.comment ?? currentBooking.comment ?? '';
@@ -717,10 +718,13 @@ api.patch('/bookings/:id', requireAdmin, asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Dates must be in order: Pickup ≤ Event ≤ Return.' });
   }
 
-  const overlap = await hasDateConflict(navlightSet, pickupDate, returnDate, id);
-
-  if (overlap) {
-    return res.status(409).json({ error: 'Navlight set is already booked for these dates.' });
+  const setChanged = navlightSet !== currentBooking.navlightSet;
+  const datesChanged = pickupDate !== currentBooking.pickupDate || returnDate !== currentBooking.returnDate;
+  if (setChanged || datesChanged) {
+    const overlap = await hasDateConflict(navlightSet, pickupDate, returnDate, id);
+    if (overlap && !(setChanged && overrideSetConflict === true)) {
+      return res.status(409).json({ error: 'Navlight set is already booked for these dates.' });
+    }
   }
 
   const shouldSendPickupEmail = currentBooking.status !== 'pickedup' && updatedBooking.status === 'pickedup';

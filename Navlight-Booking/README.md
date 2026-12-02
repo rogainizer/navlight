@@ -21,6 +21,8 @@ Vue 3 + Vite single-page app that manages Navlight equipment bookings. It talks 
 ## Local Development Workflow
 Run `../start-dev.ps1` from the repository root to launch the local MySQL container, backend, and frontend in one step. This local workflow assumes Docker Desktop is running. Add `-InstallDependencies` on the first run if `node_modules` folders have not been created yet.
 
+To run only the local frontend against the production API, run `.\start-web-production.ps1` from the repository root. It defaults to `https://navlight.rogainizer.com/api`; use `-ApiUrl <url>` if your production API has a different address. This uses real production data and does not change `.env.local`.
+
 1. **Provision MySQL**
   ```sql
   CREATE DATABASE IF NOT EXISTS navlight;
