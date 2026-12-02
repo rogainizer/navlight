@@ -27,6 +27,11 @@
           <input v-model="form.punch" placeholder="e.g. 101" />
         </label>
 
+        <label>
+          <span>Code (optional)</span>
+          <input v-model="form.code" maxlength="64" />
+        </label>
+
         <label class="span-2">
           <span>Issue</span>
           <textarea v-model="form.issue" rows="3" placeholder="Describe the punch issue"></textarea>
@@ -78,6 +83,11 @@
                 Punch {{ getSortIndicator('punch') }}
               </button>
             </th>
+            <th>
+              <button type="button" class="sort-btn" @click="toggleSort('code')">
+                Code {{ getSortIndicator('code') }}
+              </button>
+            </th>
             <th>Issue</th>
             <th>Resolution</th>
             <th>
@@ -103,6 +113,7 @@
             <td>{{ issue.id }}</td>
             <td>{{ issue.set }}</td>
             <td>{{ issue.punch }}</td>
+            <td>{{ issue.code }}</td>
             <td>{{ issue.issue }}</td>
             <td>{{ issue.resolution || 'Not resolved yet' }}</td>
             <td>{{ formatDate(issue.dateOpened) }}</td>
@@ -153,6 +164,7 @@ function createEmptyForm() {
   return {
     set: 'Set1',
     punch: '',
+    code: '',
     issue: '',
     resolution: '',
     dateOpened: todayDate(),
@@ -194,8 +206,8 @@ function compareIssueValues(left, right, key) {
     return normalizeDateValue(left[key]).localeCompare(normalizeDateValue(right[key]))
   }
 
-  if (key === 'punch') {
-    return String(left.punch || '').localeCompare(String(right.punch || ''), undefined, { numeric: true, sensitivity: 'base' })
+  if (key === 'punch' || key === 'code') {
+    return String(left[key] || '').localeCompare(String(right[key] || ''), undefined, { numeric: true, sensitivity: 'base' })
   }
 
   if (key === 'status') {
@@ -226,7 +238,7 @@ function toggleSort(key) {
   }
 
   sortKey.value = key
-  sortDirection.value = key === 'set' || key === 'punch' || key === 'status' ? 'asc' : 'desc'
+  sortDirection.value = key === 'set' || key === 'punch' || key === 'code' || key === 'status' ? 'asc' : 'desc'
 }
 
 function getSortIndicator(key) {
@@ -284,6 +296,7 @@ function startEdit(issue) {
   form.value = {
     set: issue.set || 'Set1',
     punch: issue.punch || '',
+    code: issue.code || '',
     issue: issue.issue || '',
     resolution: issue.resolution || '',
     dateOpened: normalizeDateValue(issue.dateOpened) || todayDate(),
@@ -299,6 +312,7 @@ function startCopy(issue) {
   form.value = {
     set: issue.set || 'Set1',
     punch: issue.punch || '',
+    code: issue.code || '',
     issue: issue.issue || '',
     resolution: '',
     dateOpened: todayDate(),

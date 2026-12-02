@@ -28,6 +28,7 @@ test('booking updates and insurance invoices', async (t) => {
       throw new Error(`Unexpected execute: ${sql}`);
     },
     async query(sql, params) {
+      if (sql.includes('SHOW COLUMNS FROM punch_issues')) return [[{ Field: 'code' }]];
       if (sql.includes('WHERE id = ?')) {
         const booking = bookings.find((item) => item.id === params[0]);
         return [booking ? [{ data: JSON.stringify(booking) }] : []];

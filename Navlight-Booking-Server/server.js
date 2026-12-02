@@ -237,6 +237,7 @@ function parsePunchIssueRow(row) {
     id: row.id,
     set: row.navlight_set,
     punch: row.punch,
+    code: row.code || '',
     issue: row.issue,
     resolution: row.resolution || '',
     status: row.status,
@@ -270,7 +271,7 @@ function normalizeOptionalDate(value) {
 
 async function getAllPunchIssues() {
   const [rows] = await pool.query(`
-    SELECT id, navlight_set, punch, issue, resolution, status, date_opened, date_resolved, created_at, updated_at
+    SELECT id, navlight_set, punch, code, issue, resolution, status, date_opened, date_resolved, created_at, updated_at
     FROM punch_issues
     ORDER BY status = 'resolved', date_opened DESC, updated_at DESC, id DESC
   `);
@@ -279,13 +280,13 @@ async function getAllPunchIssues() {
 
 async function createPunchIssueRecord(issue) {
   const [result] = await pool.execute(
-    `INSERT INTO punch_issues (navlight_set, punch, issue, resolution, status, date_opened, date_resolved)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [issue.set, issue.punch, issue.issue, issue.resolution || '', issue.status, issue.dateOpened, issue.dateResolved],
+    `INSERT INTO punch_issues (navlight_set, punch, code, issue, resolution, status, date_opened, date_resolved)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [issue.set, issue.punch, issue.code, issue.issue, issue.resolution || '', issue.status, issue.dateOpened, issue.dateResolved],
   );
 
   const [rows] = await pool.query(
-    `SELECT id, navlight_set, punch, issue, resolution, status, date_opened, date_resolved, created_at, updated_at
+    `SELECT id, navlight_set, punch, code, issue, resolution, status, date_opened, date_resolved, created_at, updated_at
      FROM punch_issues
      WHERE id = ?
      LIMIT 1`,
@@ -298,13 +299,13 @@ async function createPunchIssueRecord(issue) {
 async function updatePunchIssueRecord(id, issue) {
   await pool.execute(
     `UPDATE punch_issues
-     SET navlight_set = ?, punch = ?, issue = ?, resolution = ?, status = ?, date_opened = ?, date_resolved = ?, updated_at = NOW()
+     SET navlight_set = ?, punch = ?, code = ?, issue = ?, resolution = ?, status = ?, date_opened = ?, date_resolved = ?, updated_at = NOW()
      WHERE id = ?`,
-    [issue.set, issue.punch, issue.issue, issue.resolution || '', issue.status, issue.dateOpened, issue.dateResolved, id],
+    [issue.set, issue.punch, issue.code, issue.issue, issue.resolution || '', issue.status, issue.dateOpened, issue.dateResolved, id],
   );
 
   const [rows] = await pool.query(
-    `SELECT id, navlight_set, punch, issue, resolution, status, date_opened, date_resolved, created_at, updated_at
+    `SELECT id, navlight_set, punch, code, issue, resolution, status, date_opened, date_resolved, created_at, updated_at
      FROM punch_issues
      WHERE id = ?
      LIMIT 1`,
@@ -316,7 +317,7 @@ async function updatePunchIssueRecord(id, issue) {
 
 async function findPunchIssueById(id) {
   const [rows] = await pool.query(
-    `SELECT id, navlight_set, punch, issue, resolution, status, date_opened, date_resolved, created_at, updated_at
+    `SELECT id, navlight_set, punch, code, issue, resolution, status, date_opened, date_resolved, created_at, updated_at
      FROM punch_issues
      WHERE id = ?
      LIMIT 1`,
@@ -344,6 +345,7 @@ function normalizePunchIssuePayload(payload, currentIssue) {
   const normalized = {
     set: String(payload?.set ?? currentIssue?.set ?? '').trim(),
     punch: String(payload?.punch ?? currentIssue?.punch ?? '').trim(),
+    code: String(payload?.code ?? currentIssue?.code ?? '').trim(),
     issue: String(payload?.issue ?? currentIssue?.issue ?? '').trim(),
     resolution: String(payload?.resolution ?? currentIssue?.resolution ?? '').trim(),
     status: String(payload?.status ?? currentIssue?.status ?? 'open').trim().toLowerCase(),
@@ -353,6 +355,10 @@ function normalizePunchIssuePayload(payload, currentIssue) {
 
   if (!normalized.set || !normalized.punch || !normalized.issue) {
     return { error: 'Set, punch, and issue are required.' };
+  }
+
+  if ([...normalized.code].length > 64) {
+    return { error: 'Code must be at most 64 characters.' };
   }
 
   if (!['open', 'resolved'].includes(normalized.status)) {
@@ -420,6 +426,7 @@ async function initializeDatabase() {
       id BIGINT NOT NULL AUTO_INCREMENT,
       navlight_set VARCHAR(64) NOT NULL,
       punch VARCHAR(64) NOT NULL,
+      code VARCHAR(64) NOT NULL DEFAULT '',
       issue TEXT NOT NULL,
       resolution TEXT NOT NULL,
       status VARCHAR(16) NOT NULL DEFAULT 'open',
@@ -432,6 +439,14 @@ async function initializeDatabase() {
       KEY idx_punch_issues_set_punch (navlight_set, punch)
     )
   `);
+  const [codeColumns] = await pool.query("SHOW COLUMNS FROM punch_issues LIKE 'code'");
+  if (codeColumns.length === 0) {
+    try {
+      await pool.execute("ALTER TABLE punch_issues ADD COLUMN code VARCHAR(64) NOT NULL DEFAULT ''");
+    } catch (error) {
+      if (error.code !== 'ER_DUP_FIELDNAME') throw error;
+    }
+  }
 }
 
 async function sendBookingConfirmationEmail(booking) {

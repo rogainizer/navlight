@@ -2,6 +2,8 @@
 
 Express REST API that powers the Navlight booking frontend. Booking data now lives in MySQL instead of `bookings.json`, and the server automatically provisions its schema on startup.
 
+On startup, the server adds the optional `code` column to an existing `punch_issues` table if needed. The database user needs `ALTER` permission for this upgrade.
+
 ## Features
 - Create, update, delete bookings with overlap protection
 - Persist data in MySQL (`bookings` table, JSON payload per row)
