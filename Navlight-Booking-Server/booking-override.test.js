@@ -16,6 +16,7 @@ test('booking updates and insurance invoices', async (t) => {
     },
     async execute(sql, params) {
       if (sql.includes('CREATE TABLE')) return [[]];
+      if (sql.includes('INSERT INTO nz24_competitions')) return [{}];
       if (sql.includes('INSERT INTO bookings')) {
         bookings.push(JSON.parse(params[6]));
         return [[]];
@@ -29,6 +30,9 @@ test('booking updates and insurance invoices', async (t) => {
     },
     async query(sql, params) {
       if (sql.includes('SHOW COLUMNS FROM punch_issues')) return [[{ Field: 'code' }]];
+      if (sql.includes('SHOW COLUMNS FROM nz24_trophy_holders')) return [[{ Field: 'competition_year' }]];
+      if (sql.includes('FROM information_schema.tables')) return [[]];
+      if (sql.includes('FROM nz24_trophy_history h')) return [[]];
       if (sql.includes('WHERE id = ?')) {
         const booking = bookings.find((item) => item.id === params[0]);
         return [booking ? [{ data: JSON.stringify(booking) }] : []];

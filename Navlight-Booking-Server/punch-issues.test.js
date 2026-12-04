@@ -13,6 +13,7 @@ test('upgrades existing punch issues and persists optional codes', async (t) => 
     },
     async execute(sql, params) {
       if (sql.includes('CREATE TABLE')) return [[]];
+      if (sql.includes('INSERT INTO nz24_competitions')) return [{}];
       if (sql.includes('ALTER TABLE punch_issues')) {
         assert.match(sql, /ADD COLUMN code VARCHAR\(64\)/);
         hasCodeColumn = true;
@@ -37,6 +38,9 @@ test('upgrades existing punch issues and persists optional codes', async (t) => 
     },
     async query(sql, params) {
       if (sql.includes('SHOW COLUMNS FROM punch_issues')) return [hasCodeColumn ? [{ Field: 'code' }] : []];
+      if (sql.includes('SHOW COLUMNS FROM nz24_trophy_holders')) return [[{ Field: 'competition_year' }]];
+      if (sql.includes('FROM information_schema.tables')) return [[]];
+      if (sql.includes('FROM nz24_trophy_history h')) return [[]];
       if (sql.includes('FROM punch_issues')) {
         assert.match(sql, /punch, code, issue/);
         return [params ? issues.filter((entry) => entry.id === params[0]) : issues];

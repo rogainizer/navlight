@@ -11,6 +11,13 @@ vi.mock('../api/bookings.js', () => ({
   sendInvoice: vi.fn(),
   fetchInvoicePreview: vi.fn(),
   fetchInvoicePdf: vi.fn(),
+  fetchCompetitions: vi.fn(),
+  fetchTrophyEmailPreview: vi.fn(),
+  sendTrophyEmails: vi.fn(),
+  saveCompetition: vi.fn(),
+  fetchTrophyHolders: vi.fn(),
+  updateTrophyHolder: vi.fn(),
+  updateTrophyStatus: vi.fn(),
 }))
 
 const booking = (id, eventName, status) => ({
@@ -46,6 +53,17 @@ beforeEach(() => {
 })
 
 describe('admin bookings table', () => {
+  it('opens the NZ24 trophy holders tab after login', async () => {
+    api.fetchBookings.mockResolvedValue([])
+    api.fetchCompetitions.mockResolvedValue([{ year: 2026, competitionName: 'NZ24' }])
+    const wrapper = await login()
+    await wrapper.findAll('.admin-view-tabs button').find((button) => button.text() === 'NZ24 Trophies').trigger('click')
+    await flushPromises()
+    expect(api.fetchCompetitions).toHaveBeenCalledWith('token')
+    expect(wrapper.text()).toContain('NZ24')
+    expect(wrapper.text()).toContain('2026')
+  })
+
   it('shows active bookings first with status-specific details and actions', async () => {
     api.fetchBookings.mockResolvedValue([
       { ...booking(1, 'Returned event', 'returned'), returnMissingPunches: ['10', '20'], pickupMissingPunches: ['10'], returnedLostPunches: ['30'], competitorsEntered: 0, courierCost: 12.5 },

@@ -4,16 +4,27 @@ Express REST API that powers the Navlight booking frontend. Booking data now liv
 
 On startup, the server adds the optional `code` column to an existing `punch_issues` table if needed. The database user needs `ALTER` permission for this upgrade.
 
+The root `dump-bookings.ps1` script backs up only bookings, not trophy holders. Include both `nz24_competitions` and `nz24_trophy_holders` in your database backups.
+
+On startup, existing `nz24_trophy_history` records are migrated to `nz24_trophy_holders`, keyed by competition year and trophy. The old table is retained as `nz24_trophy_history_legacy` for recovery and is not used by the app. Stop older backend instances before upgrading. If migration reports conflicting competition names, conflicting holder details, or undated legacy holders, reconcile the records before restarting.
+The server also adds the `engraved` and `returned` boolean columns to existing trophy-holder tables, defaulting to false. The database user needs `ALTER` permission for this upgrade.
+
 ## Features
 - Create, update, delete bookings with overlap protection
 - Persist data in MySQL (`bookings` table, JSON payload per row)
 - Admin token workflow for protected operations
+- Track NZ24 trophy holders by competition year and name, including historical contact details (admin only)
 - Invoice preview/PDF/email generation via Resend API or nodemailer + PDFKit
 - Email notifications for booking confirmations and pickups
 - Ready-to-run Dockerfile + docker-compose stack (frontend + backend + MySQL)
 
 ## API Endpoints
 - `POST /admin/login`
+- `GET /nz24-competitions` and `POST /nz24-competitions` (admin; create using numeric `year` and `competitionName`)
+- `PATCH /nz24-competitions/:year` (admin; updates the year and name while retaining its trophy holders)
+- `GET /nz24-competitions/:year/trophies` and `PUT /nz24-competitions/:year/trophies/:trophy` (admin; holder `name`, `email`, and `phone` strings may be blank)
+- `PATCH /nz24-competitions/:year/trophies/:trophy` (admin; update one boolean field, `engraved` or `returned`)
+- `GET /nz24-competitions/:year/trophy-email` previews distinct recipient addresses and skipped holders; `POST` sends the edited message after validating the preview (admin only). Set `excludeReturned=true` in the preview query and a boolean `excludeReturned` in the send body to omit returned trophies. Sends are individual and results distinguish accepted from unconfirmed messages.
 - `GET /bookings`
 - `POST /bookings`
 - `PATCH /bookings/:id`
@@ -60,7 +71,7 @@ Copy `.env.example` to `.env` and adjust values before running locally or via Do
 	```sh
 	npm start
 	```
-	The server will create the `bookings` table automatically if it does not exist.
+	The server creates the required tables automatically if they do not exist.
 
 ## Docker & Compose
 The repository root contains `docker-compose.yml`, which launches MySQL, this backend, and the Vue frontend in one command:

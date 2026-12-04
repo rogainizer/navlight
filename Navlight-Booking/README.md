@@ -25,6 +25,10 @@ To run only the local frontend against the production API, run `.\start-web-prod
 
 Bookings can optionally include event insurance. The final insurance charge is $2 per recorded competitor, capped at $250 for series events up to three hours or $500 for longer or one-off events. Administrators can adjust the insurance choice when editing a booking.
 
+The admin panel's NZ24 Trophies tab lists competitions by year and name. Add or edit a competition, then view its 16 trophies and record each holder's name, email and phone. Engraved and Returned checkboxes save immediately; both default to unchecked. Unknown contact details can be left blank; previous years remain available.
+
+Use **Email holders** on a competition to review recipients and edit the engraving request before sending. Optionally exclude returned trophies. Each distinct address receives a separate email; holders with missing or invalid addresses are listed and skipped. The result reports messages accepted by the email service and any unconfirmed sends.
+
 1. **Provision MySQL**
   ```sql
   CREATE DATABASE IF NOT EXISTS navlight;

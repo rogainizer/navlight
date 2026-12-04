@@ -15,6 +15,7 @@
       <div class="admin-view-tabs">
         <button :class="['btn', adminView === 'bookings' ? '' : 'secondary']" @click="adminView = 'bookings'">Bookings</button>
         <button :class="['btn', adminView === 'issues' ? '' : 'secondary']" @click="adminView = 'issues'">Punch Issues</button>
+        <button :class="['btn', adminView === 'trophies' ? '' : 'secondary']" @click="adminView = 'trophies'">NZ24 Trophies</button>
       </div>
 
       <template v-if="adminView === 'bookings'">
@@ -299,7 +300,8 @@
       </div>
       </template>
 
-      <PunchIssuesPanel v-else :admin-token="adminToken" @session-expired="expireAdminSession" />
+      <PunchIssuesPanel v-else-if="adminView === 'issues'" :admin-token="adminToken" @session-expired="expireAdminSession" />
+      <TrophyHoldersPanel v-else :admin-token="adminToken" @session-expired="expireAdminSession" />
     </div>
   </div>
 </template>
@@ -308,6 +310,7 @@
 import { computed, ref, onMounted } from 'vue'
 import { fetchBookings, updateBooking, deleteBooking as apiDeleteBooking, adminLogin, sendInvoice, fetchInvoicePreview, fetchInvoicePdf } from '../api/bookings.js'
 import PunchIssuesPanel from './PunchIssuesPanel.vue'
+import TrophyHoldersPanel from './TrophyHoldersPanel.vue'
 import { formatDisplayDate } from '../utils/dateFormat.js'
 import { insuranceLabel, insuranceOptions } from '../utils/insurance.js'
 

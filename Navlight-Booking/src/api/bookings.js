@@ -115,6 +115,76 @@ export async function fetchPunchIssues(adminToken) {
   return parseJsonResponse(res, 'Failed to fetch punch issues');
 }
 
+export async function fetchCompetitions(adminToken) {
+  const res = await fetch(`${API_URL}/nz24-competitions`, {
+    headers: adminToken ? { 'x-admin-token': adminToken } : {},
+  });
+  return parseJsonResponse(res, 'Failed to fetch competitions');
+}
+
+export async function saveCompetition(originalYear, competition, adminToken) {
+  const path = `${API_URL}/nz24-competitions${originalYear === null ? '' : `/${originalYear}`}`;
+  const res = await fetch(path, {
+    method: originalYear === null ? 'POST' : 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(adminToken ? { 'x-admin-token': adminToken } : {}),
+    },
+    body: JSON.stringify(competition),
+  });
+  return parseJsonResponse(res, 'Failed to save competition');
+}
+
+export async function fetchTrophyHolders(year, adminToken) {
+  const res = await fetch(`${API_URL}/nz24-competitions/${year}/trophies`, {
+    headers: adminToken ? { 'x-admin-token': adminToken } : {},
+  });
+  return parseJsonResponse(res, 'Failed to fetch trophy holders');
+}
+
+export async function fetchTrophyEmailPreview(year, excludeReturned, adminToken) {
+  const res = await fetch(`${API_URL}/nz24-competitions/${year}/trophy-email?excludeReturned=${excludeReturned}`, {
+    headers: adminToken ? { 'x-admin-token': adminToken } : {},
+  });
+  return parseJsonResponse(res, 'Failed to load email recipients');
+}
+
+export async function sendTrophyEmails(year, message, preview, excludeReturned, adminToken) {
+  const res = await fetch(`${API_URL}/nz24-competitions/${year}/trophy-email`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(adminToken ? { 'x-admin-token': adminToken } : {}),
+    },
+    body: JSON.stringify({ message, recipients: preview.recipients, competitionName: preview.competitionName, excludeReturned }),
+  });
+  return parseJsonResponse(res, 'Failed to send trophy emails');
+}
+
+export async function updateTrophyHolder(year, trophy, contact, adminToken) {
+  const res = await fetch(`${API_URL}/nz24-competitions/${year}/trophies/${encodeURIComponent(trophy)}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(adminToken ? { 'x-admin-token': adminToken } : {}),
+    },
+    body: JSON.stringify(contact),
+  });
+  return parseJsonResponse(res, 'Failed to save trophy holder');
+}
+
+export async function updateTrophyStatus(year, trophy, status, adminToken) {
+  const res = await fetch(`${API_URL}/nz24-competitions/${year}/trophies/${encodeURIComponent(trophy)}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(adminToken ? { 'x-admin-token': adminToken } : {}),
+    },
+    body: JSON.stringify(status),
+  });
+  return parseJsonResponse(res, 'Failed to update trophy status');
+}
+
 export async function createPunchIssue(issue, adminToken) {
   const res = await fetch(`${API_URL}/punch-issues`, {
     method: 'POST',
