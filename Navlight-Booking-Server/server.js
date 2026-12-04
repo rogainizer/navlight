@@ -1042,6 +1042,32 @@ api.patch('/nz24-competitions/:year', requireAdmin, requireTrophyMigration, asyn
   res.json(value);
 }));
 
+api.delete('/nz24-competitions/:year', requireAdmin, requireTrophyMigration, asyncHandler(async (req, res) => {
+  const { year } = req.params;
+  if (!isCompetitionYear(year)) return res.status(400).json({ error: 'Invalid competition year.' });
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [competitions] = await connection.query(
+      'SELECT competition_year FROM nz24_competitions WHERE competition_year = ? FOR UPDATE',
+      [Number(year)],
+    );
+    if (!competitions.length) {
+      await connection.rollback();
+      return res.status(404).json({ error: 'Competition not found.' });
+    }
+    await connection.execute('DELETE FROM nz24_trophy_holders WHERE competition_year = ?', [Number(year)]);
+    await connection.execute('DELETE FROM nz24_competitions WHERE competition_year = ?', [Number(year)]);
+    await connection.commit();
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+  res.status(204).end();
+}));
+
 api.get('/nz24-competitions/:year/trophies', requireAdmin, requireTrophyMigration, asyncHandler(async (req, res) => {
   const { year } = req.params;
   if (!isCompetitionYear(year)) return res.status(400).json({ error: 'Invalid competition year.' });

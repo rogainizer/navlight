@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import TrophyHoldersPanel from '../components/TrophyHoldersPanel.vue'
 import * as api from '../api/bookings.js'
 
 vi.mock('../api/bookings.js', () => ({
   fetchCompetitions: vi.fn(),
+  deleteCompetition: vi.fn(),
   fetchTrophyEmailPreview: vi.fn(),
   sendTrophyEmails: vi.fn(),
   saveCompetition: vi.fn(),
@@ -24,8 +25,35 @@ beforeEach(() => {
     { trophy: 'MJ', name: '', email: '', phone: '', engraved: false, returned: false },
   ])
 })
+afterEach(() => vi.restoreAllMocks())
 
 describe('NZ24 trophy holders', () => {
+  it('confirms deletion, preserves the list on failure, and removes only the chosen competition', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+    const wrapper = mount(TrophyHoldersPanel, { props: { adminToken: 'token' } })
+    await flushPromises()
+    const deleteButton = wrapper.get('button[aria-label="Delete competition 2025"]')
+    await deleteButton.trigger('click')
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('2025 Old event'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('all its trophy holder records'))
+    expect(api.deleteCompetition).not.toHaveBeenCalled()
+    api.deleteCompetition.mockRejectedValueOnce(new Error('Delete failed')).mockResolvedValueOnce()
+    await deleteButton.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toBe('Delete failed')
+    expect(wrapper.text()).toContain('Old event')
+    await deleteButton.trigger('click')
+    await flushPromises()
+    expect(api.deleteCompetition).toHaveBeenLastCalledWith(2025, 'token')
+    expect(wrapper.text()).not.toContain('Old event')
+    expect(wrapper.text()).toContain('New event')
+    expect(wrapper.text()).toContain('trophy holder records deleted')
+    api.deleteCompetition.mockRejectedValueOnce(new Error('Unauthorized'))
+    await wrapper.get('button[aria-label="Delete competition 2026"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('session-expired')).toHaveLength(1)
+  })
+
   it('previews recipients, edits the message, and shows partial send results', async () => {
     const preview = {
       competitionName: 'Old event',

@@ -27,6 +27,8 @@ Bookings can optionally include event insurance. The final insurance charge is $
 
 The admin panel's NZ24 Trophies tab lists competitions by year and name. Add or edit a competition, then view its 16 trophies and record each holder's name, email and phone. Engraved and Returned checkboxes save immediately; both default to unchecked. Unknown contact details can be left blank; previous years remain available.
 
+Deleting a competition also permanently deletes its trophy-holder records and statuses after confirmation. Database backups and any legacy migration archive are not changed.
+
 Use **Email holders** on a competition to review recipients and edit the engraving request before sending. Optionally exclude returned trophies. Each distinct address receives a separate email; holders with missing or invalid addresses are listed and skipped. The result reports messages accepted by the email service and any unconfirmed sends.
 
 1. **Provision MySQL**

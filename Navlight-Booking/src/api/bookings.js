@@ -135,6 +135,14 @@ export async function saveCompetition(originalYear, competition, adminToken) {
   return parseJsonResponse(res, 'Failed to save competition');
 }
 
+export async function deleteCompetition(year, adminToken) {
+  const res = await fetch(`${API_URL}/nz24-competitions/${year}`, {
+    method: 'DELETE',
+    headers: adminToken ? { 'x-admin-token': adminToken } : {},
+  });
+  await ensureSuccess(res, 'Failed to delete competition');
+}
+
 export async function fetchTrophyHolders(year, adminToken) {
   const res = await fetch(`${API_URL}/nz24-competitions/${year}/trophies`, {
     headers: adminToken ? { 'x-admin-token': adminToken } : {},

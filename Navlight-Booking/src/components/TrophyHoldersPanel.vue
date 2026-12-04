@@ -69,6 +69,7 @@
                 <button class="btn" type="button" :disabled="saving || showCompetitionForm || !!emailCompetition" :aria-label="`View trophies for ${competition.year}`" @click="openCompetition(competition)">View trophies</button>
                 <button class="btn secondary" type="button" :disabled="saving || showCompetitionForm || !!emailCompetition" :aria-label="`Edit competition ${competition.year}`" @click="startCompetition(competition)">Edit</button>
                 <button class="btn secondary" type="button" :disabled="saving || showCompetitionForm || !!emailCompetition" :aria-label="`Email holders for ${competition.year}`" @click="startEmail(competition)">Email holders</button>
+                <button class="btn danger" type="button" :disabled="saving || showCompetitionForm || !!emailCompetition" :aria-label="`Delete competition ${competition.year}`" @click="removeCompetition(competition)">Delete</button>
               </td>
             </tr>
           </tbody>
@@ -116,7 +117,7 @@
 
 <script setup>
 import { ref, watch } from 'vue'
-import { fetchCompetitions, fetchTrophyEmailPreview, fetchTrophyHolders, saveCompetition, sendTrophyEmails, updateTrophyHolder, updateTrophyStatus } from '../api/bookings.js'
+import { deleteCompetition, fetchCompetitions, fetchTrophyEmailPreview, fetchTrophyHolders, saveCompetition, sendTrophyEmails, updateTrophyHolder, updateTrophyStatus } from '../api/bookings.js'
 
 const props = defineProps({ adminToken: { type: String, required: true } })
 const emit = defineEmits(['session-expired'])
@@ -249,6 +250,23 @@ async function saveCompetitionForm() {
   }
 }
 
+async function removeCompetition(competition) {
+  if (!window.confirm(`Delete ${competition.year} ${competition.competitionName} and all its trophy holder records? This cannot be undone.`)) return
+
+  saving.value = true
+  errorMessage.value = ''
+  successMessage.value = ''
+  try {
+    await deleteCompetition(competition.year, props.adminToken)
+    competitions.value = competitions.value.filter((entry) => entry.year !== competition.year)
+    successMessage.value = 'Competition and its trophy holder records deleted.'
+  } catch (error) {
+    handleError(error, 'Failed to delete competition.')
+  } finally {
+    saving.value = false
+  }
+}
+
 async function loadHolders() {
   loading.value = true
   loadFailed.value = false
@@ -354,6 +372,7 @@ textarea { width: 100%; box-sizing: border-box; resize: vertical; }
 .actions { margin-top: 14px; }
 .btn { border: 0; border-radius: 10px; background: #1d4ed8; color: #fff; padding: 8px 12px; font-weight: 600; cursor: pointer; }
 .btn.secondary { background: #e2e8f0; color: #0f172a; }
+.btn.danger { background: #c62828; }
 .btn:disabled { opacity: 0.7; cursor: not-allowed; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }

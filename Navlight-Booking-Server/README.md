@@ -22,6 +22,7 @@ The server also adds the `engraved` and `returned` boolean columns to existing t
 - `POST /admin/login`
 - `GET /nz24-competitions` and `POST /nz24-competitions` (admin; create using numeric `year` and `competitionName`)
 - `PATCH /nz24-competitions/:year` (admin; updates the year and name while retaining its trophy holders)
+- `DELETE /nz24-competitions/:year` (admin; deletes the competition and its trophy holders atomically)
 - `GET /nz24-competitions/:year/trophies` and `PUT /nz24-competitions/:year/trophies/:trophy` (admin; holder `name`, `email`, and `phone` strings may be blank)
 - `PATCH /nz24-competitions/:year/trophies/:trophy` (admin; update one boolean field, `engraved` or `returned`)
 - `GET /nz24-competitions/:year/trophy-email` previews distinct recipient addresses and skipped holders; `POST` sends the edited message after validating the preview (admin only). Set `excludeReturned=true` in the preview query and a boolean `excludeReturned` in the send body to omit returned trophies. Sends are individual and results distinguish accepted from unconfirmed messages.

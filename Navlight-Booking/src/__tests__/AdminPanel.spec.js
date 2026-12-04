@@ -12,6 +12,7 @@ vi.mock('../api/bookings.js', () => ({
   fetchInvoicePreview: vi.fn(),
   fetchInvoicePdf: vi.fn(),
   fetchCompetitions: vi.fn(),
+  deleteCompetition: vi.fn(),
   fetchTrophyEmailPreview: vi.fn(),
   sendTrophyEmails: vi.fn(),
   saveCompetition: vi.fn(),

@@ -14,11 +14,25 @@ test('competitions preserve trophy history and enforce admin access', async (t) 
   let undatedLegacy = false;
   const statusColumns = new Set();
   let columnMigrations = 0;
+  let transactionSnapshot;
+  let failCompetitionDelete = false;
   const duplicate = () => Object.assign(new Error('Duplicate'), { code: 'ER_DUP_ENTRY' });
   const pool = {
     async getConnection() {
       return {
         async ping() {},
+        async beginTransaction() {
+          transactionSnapshot = { competitions: new Map(competitions), holders: new Map(holders) };
+        },
+        async commit() { transactionSnapshot = null; },
+        async rollback() {
+          if (!transactionSnapshot) return;
+          competitions.clear();
+          holders.clear();
+          for (const [key, value] of transactionSnapshot.competitions) competitions.set(key, value);
+          for (const [key, value] of transactionSnapshot.holders) holders.set(key, value);
+          transactionSnapshot = null;
+        },
         execute: (...args) => pool.execute(...args),
         query: (...args) => pool.query(...args),
         release() {},
@@ -56,6 +70,17 @@ test('competitions preserve trophy history and enforce admin access', async (t) 
             holders.set(`${holder.trophy}-${year}`, { ...holder, year });
           }
         }
+        return [{ affectedRows: 1 }];
+      }
+      if (sql.includes('DELETE FROM nz24_trophy_holders')) {
+        for (const [key, holder] of holders) {
+          if (holder.year === params[0]) holders.delete(key);
+        }
+        return [{}];
+      }
+      if (sql.includes('DELETE FROM nz24_competitions')) {
+        if (failCompetitionDelete) throw new Error('Simulated delete failure');
+        competitions.delete(params[0]);
         return [{ affectedRows: 1 }];
       }
       if (sql.includes('INSERT INTO nz24_trophy_holders') && sql.includes('SELECT h.trophy')) {
@@ -115,6 +140,9 @@ test('competitions preserve trophy history and enforce admin access', async (t) 
           return current && ['name', 'email', 'phone'].some((field) => current[field] !== old[field]);
         }).map(([, holder]) => ({ trophy: holder.trophy, competition_year: holder.year }))];
       }
+      if (sql.includes('FROM nz24_competitions') && sql.includes('FOR UPDATE')) {
+        return [competitions.has(params[0]) ? [{ competition_year: params[0] }] : []];
+      }
       if (sql.includes('LEFT JOIN nz24_trophy_holders')) {
         const year = params[0];
         if (!competitions.has(year)) return [[]];
@@ -173,6 +201,7 @@ test('competitions preserve trophy history and enforce admin access', async (t) 
   const login = async () => (await (await request('/admin/login', 'POST', { password: 'test' })).json()).token;
   let token = await login();
   assert.equal((await request('/nz24-competitions', 'GET')).status, 401);
+  assert.equal((await request('/nz24-competitions/2025', 'DELETE')).status, 401);
   assert.equal((await request('/nz24-competitions/2025/trophies/WJ', 'PUT', {})).status, 401);
   assert.equal((await request('/nz24-competitions/2025/trophies/WJ', 'PATCH', { engraved: true })).status, 401);
   let response = await request('/nz24-competitions', 'GET', undefined, token);
@@ -219,6 +248,24 @@ test('competitions preserve trophy history and enforce admin access', async (t) 
   assert.deepEqual(await response.json(), [{ year: 2026, competitionName: 'New event' }, { year: 2024, competitionName: 'Corrected event' }]);
   response = await request('/nz24-competitions/2026/trophies', 'GET', undefined, token);
   assert.deepEqual((await response.json())[0], { trophy: 'WJ', name: 'Updated holder', email: '', phone: '01234', engraved: false, returned: true });
+  assert.equal((await request('/nz24-competitions/99', 'DELETE', undefined, token)).status, 400);
+  assert.equal((await request('/nz24-competitions/2023', 'DELETE', undefined, token)).status, 404);
+  failCompetitionDelete = true;
+  assert.equal((await request('/nz24-competitions/2026', 'DELETE', undefined, token)).status, 500);
+  assert.equal(competitions.has(2026), true);
+  assert.equal(holders.get('WJ-2026').name, 'Updated holder');
+  assert.equal(holders.get('MJ-2026').returned, true);
+  failCompetitionDelete = false;
+  assert.equal((await request('/nz24-competitions/2026', 'DELETE', undefined, token)).status, 204);
+  assert.equal(holders.has('WJ-2026'), false);
+  assert.equal(holders.has('MJ-2026'), false);
+  assert.equal(holders.get('WJ-2024').name, 'Old holder');
+  assert.equal((await request('/nz24-competitions/2026/trophies', 'GET', undefined, token)).status, 404);
+  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  server = await startServer();
+  token = await login();
+  response = await request('/nz24-competitions', 'GET', undefined, token);
+  assert.deepEqual(await response.json(), [{ year: 2024, competitionName: 'Corrected event' }]);
 
   history.clear();
   history.set('WJ-2024', { trophy: 'WJ', year: 2024, competitionName: 'Corrected event', name: 'Conflicting holder', email: '', phone: '' });
